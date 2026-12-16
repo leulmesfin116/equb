@@ -39,6 +39,7 @@ A Telegram bot for managing a round-based Equb shuffle:
 - `/shuffle` — Shuffle all approved remaining members, pick 1 winner, and remove them from the pool
 - `/shuffle force` — Shuffle only the currently approved members (if some members haven't paid yet)
 - `/pending` — List members who haven't submitted or been approved for the current round
+- `/restartround` — Clear all payment submissions/approvals for the current round and restart it
 - `/remove <userId>` — Remove a member who hasn't won yet
 - `/newcycle` — Start a new cycle keeping existing members
 - `/newcycle fresh` — Start a new cycle and clear all members

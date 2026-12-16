@@ -36,6 +36,7 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
           '/shuffle — Shuffle approved members & pick 1 winner',
           '/shuffle force — Shuffle only currently approved members',
           '/pending — Check who has not paid/been approved yet',
+          '/restartround — Clear current round payments and restart the round',
           '/remove <userId> — Remove a member before they win',
           '/newcycle — Start a new Equb cycle (keeps members)',
           '/newcycle fresh — Start a brand-new cycle (clears members)',
@@ -48,10 +49,10 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
         '',
         'How it works:',
         '1️⃣ Send /join to enter the Equb cycle.',
-        '2️⃣ Each round, upload a screenshot/photo of your payment.',
-        '3️⃣ The admin reviews and approves your payment.',
-        '4️⃣ Once approved, the admin runs /shuffle to randomly pick 1 winner.',
-        '5️⃣ The winner is removed from the pool, and the next round begins until 1 person remains!',
+        '2️⃣ Each round, every member (including past winners) uploads a payment screenshot.',
+        '3️⃣ The admin reviews and approves each payment.',
+        '4️⃣ Once approved, the admin runs /shuffle to pick 1 winner from members who have not won yet.',
+        '5️⃣ Past winners still pay each round, but are excluded from winning again until everyone has won!',
         '',
         'Commands:',
         '/join — Join the Equb',
@@ -112,9 +113,9 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
     }
 
     const state = store.getState();
-    const unapproved = store.getUnapprovedRemainingMembers();
+    const unapproved = store.getUnapprovedAllMembers();
     if (unapproved.length === 0) {
-      await ctx.reply(`✅ All remaining members (${store.getRemainingMembers().length}) are approved for Round ${state.currentRound}! Run /shuffle when ready.`);
+      await ctx.reply(`✅ All ${store.getAllMembers().length} members are approved for Round ${state.currentRound}! Run /shuffle when ready.`);
       return;
     }
 
@@ -122,7 +123,8 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
     for (const m of unapproved) {
       const sub = store.getPaymentStatus(m.userId);
       const status = sub ? sub.status : 'NOT SUBMITTED';
-      lines.push(`• ${formatMemberName(m)} — ${status}`);
+      const wonTag = m.hasWon ? ` (won R${m.wonRound})` : '';
+      lines.push(`• ${formatMemberName(m)}${wonTag} — ${status}`);
     }
     await ctx.reply(lines.join('\n'));
   });
@@ -162,6 +164,24 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
       const allMemberIds = store.getAllMembers().map((m) => m.userId);
       const notifyIds = allMemberIds.filter((id) => id !== ctx.chat?.id);
       await broadcast(announcement, notifyIds);
+    } catch (err) {
+      await ctx.reply(`⚠️ ${(err as Error).message}`);
+    }
+  });
+
+  bot.command('restartround', async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      await ctx.reply('⛔ Only admins can restart the round.');
+      return;
+    }
+
+    try {
+      const state = store.restartRound();
+      const msg = `🔄 Round ${state.currentRound} has been restarted by the admin.\nAll payment submissions for Round ${state.currentRound} were cleared. Every member must re-upload their payment screenshot.`;
+      await ctx.reply(msg);
+
+      const memberIds = store.getAllMembers().map((m) => m.userId);
+      await broadcast(msg, memberIds.filter((id) => id !== ctx.chat?.id));
     } catch (err) {
       await ctx.reply(`⚠️ ${(err as Error).message}`);
     }
@@ -259,19 +279,22 @@ export function createBot(store: EqubStore, config: BotConfig): Bot {
       try {
         const dmText =
           decision === 'APPROVED'
-            ? `✅ Your payment for Round ${round} has been approved! You are entered into the Round ${round} shuffle.`
+            ? member?.hasWon
+              ? `✅ Your payment for Round ${round} has been approved! (You already won in Round ${member.wonRound}, so you are excluded from the shuffle pool.)`
+              : `✅ Your payment for Round ${round} has been approved! You are entered into the Round ${round} shuffle.`
             : `❌ Your payment for Round ${round} was rejected by the admin. Please upload a valid payment screenshot.`;
         await bot.api.sendMessage(userId, dmText);
       } catch (err) {
         console.error(`Failed to notify user ${userId}:`, err);
       }
 
-      // If all remaining members are approved, notify the admin
-      if (decision === 'APPROVED' && store.areAllRemainingApproved()) {
-        const count = store.getRemainingMembers().length;
+      // If all members are approved, notify the admin
+      if (decision === 'APPROVED' && store.areAllMembersApproved()) {
+        const totalCount = store.getAllMembers().length;
+        const eligibleCount = store.getRemainingMembers().length;
         await bot.api.sendMessage(
           adminId!,
-          `🎉 All ${count} remaining members are approved for Round ${round}! Run /shuffle to pick the winner.`,
+          `🎉 All ${totalCount} members are approved for Round ${round}! (${eligibleCount} eligible for shuffle). Run /shuffle to pick the winner.`,
         );
       }
     } catch (err) {

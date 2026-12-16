@@ -125,9 +125,6 @@ export class EqubStore {
     if (!member) {
       throw new Error('You must /join the Equb before uploading a payment screenshot.');
     }
-    if (member.hasWon) {
-      throw new Error(`You already won in Round ${member.wonRound}. You do not need to enter this round's shuffle.`);
-    }
 
     const submission: PaymentSubmission = {
       userId,
@@ -167,26 +164,32 @@ export class EqubStore {
     return this.state.roundPayments[String(userId)];
   }
 
+  getApprovedAllMembers(): Member[] {
+    return this.getAllMembers().filter(
+      (m) => this.state.roundPayments[String(m.userId)]?.status === 'APPROVED',
+    );
+  }
+
+  getUnapprovedAllMembers(): Member[] {
+    return this.getAllMembers().filter(
+      (m) => this.state.roundPayments[String(m.userId)]?.status !== 'APPROVED',
+    );
+  }
+
+  areAllMembersApproved(): boolean {
+    const all = this.getAllMembers();
+    return all.length >= 2 && this.getUnapprovedAllMembers().length === 0;
+  }
+
   getApprovedRemainingMembers(): Member[] {
     return this.getRemainingMembers().filter(
       (m) => this.state.roundPayments[String(m.userId)]?.status === 'APPROVED',
     );
   }
 
-  getUnapprovedRemainingMembers(): Member[] {
-    return this.getRemainingMembers().filter(
-      (m) => this.state.roundPayments[String(m.userId)]?.status !== 'APPROVED',
-    );
-  }
-
-  areAllRemainingApproved(): boolean {
-    const remaining = this.getRemainingMembers();
-    return remaining.length >= 2 && this.getUnapprovedRemainingMembers().length === 0;
-  }
-
   /**
-   * Shuffles approved remaining members, picks 1 winner, removes them from the pool,
-   * and either advances to the next round or completes the cycle if 1 member remains.
+   * Shuffles approved remaining (non-winner) members, picks 1 winner, marks them as won,
+   * and either advances to the next round or completes the cycle if 1 non-winner remains.
    */
   shuffleAndPickWinner(force = false): ShuffleResult {
     if (this.state.status === 'COMPLETED') {
@@ -198,11 +201,11 @@ export class EqubStore {
       throw new Error('At least 2 remaining members are required to run a shuffle.');
     }
 
-    const unapproved = this.getUnapprovedRemainingMembers();
+    const unapproved = this.getUnapprovedAllMembers();
     if (!force && unapproved.length > 0) {
       const names = unapproved.map((m) => m.firstName).join(', ');
       throw new Error(
-        `Not all remaining members have approved payments for Round ${this.state.currentRound}. Waiting on: ${names}. (Or use /shuffle force to shuffle only approved members.)`,
+        `Not all members have approved payments for Round ${this.state.currentRound}. Waiting on: ${names}. (Or use /shuffle force to shuffle only approved eligible members.)`,
       );
     }
 
@@ -262,6 +265,15 @@ export class EqubStore {
       remainingMembers: this.getRemainingMembers(),
       nextRound: this.state.currentRound,
     };
+  }
+
+  restartRound(): EqubState {
+    if (this.state.status === 'COMPLETED') {
+      throw new Error('This Equb cycle is already completed. Use /newcycle to start a new cycle.');
+    }
+    this.state.roundPayments = {};
+    this.save();
+    return this.state;
   }
 
   startNewCycle(keepMembers = true): EqubState {

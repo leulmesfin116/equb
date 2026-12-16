@@ -12,20 +12,21 @@ export function formatWinnerLine(winner: WinnerRecord): string {
 
 export function formatStatusMessage(store: EqubStore): string {
   const state = store.getState();
+  const allMembers = store.getAllMembers();
   const remaining = store.getRemainingMembers();
-  const approved = store.getApprovedRemainingMembers();
+  const approvedAll = store.getApprovedAllMembers();
 
   const lines: string[] = [
     `📊 Equb Cycle #${state.cycleNumber} — ${state.status === 'COMPLETED' ? '✅ COMPLETED' : `Round ${state.currentRound}`}`,
-    `👥 Total Members: ${store.getAllMembers().length}`,
-    `🎯 Remaining in Pool: ${remaining.length}`,
+    `👥 Total Members: ${allMembers.length}`,
+    `🎯 Eligible for Shuffle: ${remaining.length}`,
   ];
 
-  if (state.status !== 'COMPLETED' && remaining.length > 0) {
-    lines.push(`💳 Approved for Round ${state.currentRound}: ${approved.length}/${remaining.length}`);
+  if (state.status !== 'COMPLETED' && allMembers.length > 0) {
+    lines.push(`💳 Approved Payments (Round ${state.currentRound}): ${approvedAll.length}/${allMembers.length}`);
     lines.push('');
-    lines.push('Remaining Members:');
-    for (const m of remaining) {
+    lines.push('Members (Round Payments):');
+    for (const m of allMembers) {
       const payment = store.getPaymentStatus(m.userId);
       const icon =
         payment?.status === 'APPROVED'
@@ -35,7 +36,8 @@ export function formatStatusMessage(store: EqubStore): string {
             : payment?.status === 'REJECTED'
               ? '❌'
               : '⬜';
-      lines.push(`${icon} ${formatMemberName(m)}`);
+      const wonTag = m.hasWon ? ` (won R${m.wonRound})` : '';
+      lines.push(`${icon} ${formatMemberName(m)}${wonTag}`);
     }
   }
 
@@ -63,7 +65,7 @@ export function formatShuffleAnnouncement(result: ShuffleResult): string {
     lines.push('🏁 This Equb cycle is now COMPLETE!');
   } else {
     lines.push('');
-    lines.push(`➡️ Round ${result.nextRound} is now open! Remaining members (${result.remainingMembers.length}) may now upload their payment screenshot for Round ${result.nextRound}.`);
+    lines.push(`➡️ Round ${result.nextRound} is now open! Every member (including past winners) must upload their payment screenshot for Round ${result.nextRound}. Eligible shuffle pool: ${result.remainingMembers.length} member(s).`);
   }
 
   return lines.join('\n');
